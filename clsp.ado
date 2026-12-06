@@ -1,10 +1,10 @@
-*! version 2.0.0  27nov2026  I I Bolotov
+*! version 2.1.0  05dec2026  I I Bolotov
 program define clsp, eclass byable(recall)
 	version 16.0
 	/*
 		clsp estimates Convex Least Squares Programming (CLSP), a two-step
 		estimator for underdetermined, ill-posed or structurally constrained
-		least-squares problems, with the Python module pyclsp (5.0.0 or later).
+		least-squares problems, with the Python module pyclsp (5.1.0 or later).
 		Step 1 is a pseudoinverse estimate on the retained system A_k, with the
 		bounds on x and the slack signs enforced by bounded-variable least
 		squares (BVLS); Step 2 selects, among the solutions with the same fit,
@@ -15,7 +15,7 @@ program define clsp, eclass byable(recall)
 		NRMSE (ttest) and a cross-validation of alpha (cvalpha).
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 27 November 2026
+		Date: 5 December 2026
 	*/
 	tempname vars CLSP warnings error
 	// replay last result
@@ -37,8 +37,8 @@ program define clsp, eclass byable(recall)
 		b(string) Constraints(string) Slackvars(string) MODel(string)		///
 		m(int 0) p(int 0) i(int 1) j(int 1) ZERODiagonal r(int 1) Z(name)	///
 		RCOND(real 0) TOLerance(real -1) ITERationlimit(int 0) noFINAL		///
-		alpha(numlist max=1 >=0 <=1) LOWERbound(numlist miss)				///
-		UPPERbound(numlist miss) SLACKSign SCALE SOLVer(string)				///
+		alpha(numlist max=1 >=0 <=1) LOWERbound(string)                     ///
+		UPPERbound(string) SLACKSign SCALE SOLVer(string)					///
 		CVXopt(string asis) MISSingokay CONDTOLerance(real 1e-14) *			///
 	]
 	// check the options and convert them to arguments of CLSP.solve()
@@ -46,6 +46,9 @@ program define clsp, eclass byable(recall)
 		di as err `"option `options' not allowed"'
 		exit 198
 	}
+	// bounds as typed, at full double precision
+	_fullnumlist lowerbound   `"`lowerbound'"'
+	_fullnumlist upperbound   `"`upperbound'"'
 	if           ustrregexm( `"`anything'"',       "^estat",     1)           {
 		_estat `=ustrregexrf(`"`anything'"',       "^estat", "", 1)', `options'
 		exit 0
@@ -97,7 +100,7 @@ program define clsp, eclass byable(recall)
 		}
 	}
 	if (`m' <  0 | `p' <  0 | `i' <  0 | `j' <  0)                            {
-		di as err "m(), p(), i(), and j() must be non-negative"
+		di as err "m(), p(), i() and j() must be non-negative"
 		exit 198
 	}
 	if (`r' <  1 | `iterationlimit'          <  0)                            {
@@ -202,7 +205,7 @@ program define clsp, eclass byable(recall)
 	}
 	if ("`C_array'"  == "None"  &        "`M_array'"  == "None"  &			///
 		"`m'"        == "None"  &        "`p'"        == "None")              {
-		di as err "LHS error: all of constraints(), model(), m(), and p() " ///
+		di as err "LHS error: all of constraints(), model(), m() and p() " ///
 							 "are misspecified"
 		error 7102
 	}
@@ -270,6 +273,9 @@ program define _storeall, eclass
 	}
 	loc  code "int(`CLSP'.fixed.sum()) if `CLSP'.fixed is not None else 0"
 	_store   n_fixed,  py(`code'       ) r(e) t(scalar)
+	loc  code "`CLSP'.cond_tolerance"
+	loc  code "`code' if `code' is not None else 1e-14"
+	_store   cond_tolerance, py(`code' ) r(e) t(scalar)
 	foreach  s   in    final seed distribution                                {
 		loc  code   =  cond(! inlist("`s'", "distribution"      ),			///
 							  "`CLSP'.`s'",									///
@@ -478,11 +484,11 @@ program define _reorder, eclass
 	loc cols =  e(C_idx)[1, 2]
 	// e(): hide the internal results, label the rows and columns of the
 	// matrices (C/S/M blocks)
-	foreach  s   in    N iteration_limit r r_max rcond tolerance alpha rank	///
-					   rho residual kappaC kappaB kappaA rmsa rmsa_failures	///
-					   r2_partial nrmse nrmse_partial nrmse_ttest_failures	///
-					   slack_sign scale n_fixed tol_v kkt_error bound_error	///
-					   eq_error                                               {
+	foreach  s   in    N iteration_limit r r_max rcond tolerance			///
+					   cond_tolerance alpha rank rho residual kappaC kappaB ///
+					   kappaA rmsa rmsa_failures r2_partial nrmse			///
+					   nrmse_partial nrmse_ttest_failures slack_sign scale  ///
+					   n_fixed tol_v kkt_error bound_error eq_error           {
 		cap mata:      st_numscalar("e(`s')",      st_numscalar("e(`s')"),  ///
 									anyof(("iteration_limit", "r_max",		///
 										   "tol_v", "rmsa_failures",		///
@@ -731,10 +737,10 @@ try:
     from   numpy import nan, array, ndarray, float64, random, isfinite, where
     import clsp  as _clsp
     from   clsp  import CLSP
-    if  int(_clsp.__version__.split('.')[0]) < 5:
+    if  tuple(int(v) for v in _clsp.__version__.split('.')[:2]) < (5, 1):
         raise ImportError
 except:
-    SFIToolkit.errprint('pyclsp 5.0.0 or later not found; install from PyPI')
+    SFIToolkit.errprint('pyclsp 5.1.0 or later not found; install from PyPI')
     SFIToolkit.error(7102)
 
 def _(x, flag=False, fun=None, **kwargs):              # x for Stata, or fun()
@@ -793,4 +799,40 @@ def _load(s):                                          # ... and back
     m.__dict__.update(loads(decompress(b64decode(s))))
     m.rng = random.default_rng(m.seed)
     return m
+end
+* an extra line to even the total number
+
+program define _fullnumlist
+	version 16.0
+	/*
+		numlist at full double precision: syntax checks the list as before,
+		but its result keeps 13 significant digits, so each number is taken
+		as typed, written with 18 significant digits (%25.17e: %25.17g
+		dropped a digit, e.g. 1.2345678901234567e+19 became the next double)
+		and kept as typed if that does not give the same double; a token
+		that numlist expands (a range such as 0/5, or 1e400, a missing
+		value) is expanded alone
+	*/
+	args lname list max
+	if (`"`list'"' == "") exit
+	loc 0 `", `lname'(`list')"'
+	syntax , `lname'(numlist miss `=cond("`max'" != "", "max=`max'", "")')
+	loc out
+	foreach t of loc list {
+		if      ustrregexm("`t'", "^\.[a-z]?$") loc out `out' `t'
+		else if (real("`t'") < .)                                           {
+			loc v  = strtrim(string(real("`t'"), "%25.17e"))
+			if (real("`v'") != real("`t'")) loc v `t'
+			loc out `out' `v'
+		}
+		else                                                                {
+			cap numlist "`t'", miss
+			if _rc                                                          {
+				c_local `lname' ``lname''          // as numlist expands it
+				exit
+			}
+			loc out `out' `r(numlist)'
+		}
+	}
+	c_local `lname' `out'
 end

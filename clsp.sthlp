@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0  27nov2026}{...}
+{* *! version 2.1.0  05dec2026}{...}
 {viewerjumpto "Syntax" "clsp##syntax"}{...}
 {viewerjumpto "Description" "clsp##description"}{...}
 {viewerjumpto "Methods" "clsp##methods"}{...}
@@ -21,7 +21,7 @@ least-squares problems
 
 {phang}
 Stata has no native convex optimization tools, so the estimation is performed
-by the Python 3 module {bf:pyclsp} (version {bf:5.0.0} or later) through
+by the Python 3 module {bf:pyclsp} (version {bf:5.1.0} or later) through
 Stata's Python integration. The module can be installed from the system
 shell:
 
@@ -29,6 +29,10 @@ shell:
 {cmd:. shell pip {space 1} install {space 18}pyclsp}{p_end}
 {phang}
 {cmd:. shell conda install -c ilyabolotov -y pyclsp}{p_end}
+
+{pstd}
+Install it into the Python that Stata uses ({cmd:python query}), e.g. with
+that Python's {cmd:-m pip install pyclsp}, or in its conda environment.
 
 {marker syntax}{...}
 {title:Syntax}
@@ -57,8 +61,9 @@ shell:
 {synopt :{opth b:(strings:string)}}Right-hand side {bf:b} = ({bf:b}_C,
         {bf:b}_M) of {bf:A}{bf:z} = {bf:b}, a {help varname:{it:varname}}
         or the name of an existing matrix, with as many rows as {bf:A}. For
-        AP (TM), it starts with the row totals and the column totals.
-        Required.{p_end}
+        AP (TM), it starts with the row totals and the column totals; with
+        {bf:zerodiagonal}, it holds the rows of {bf:C} and {bf:M} only (the
+        zeros of the diagonal rows are appended). Required.{p_end}
 
 {syntab:Left-hand side}
 {synopt :{opth c:onstraints(strings:string)}}Block {bf:C} of the
@@ -121,12 +126,14 @@ shell:
         (default {bf:0}).{p_end}
 {synopt :{opth tol:erance(real)}}Tolerance of the refinement (change of
         the NRMSE), of the KKT check of Step 1 and of the verification of
-        Step 2: {bf:-1} {hline 1} the square root of the machine epsilon; a
-        number in (0, 1) {hline 1} the tolerance itself (default
+        Step 2, applied in the terms of each row and the size of each
+        variable: {bf:-1} {hline 1} the square root of the machine epsilon;
+        a number in (0, 1) {hline 1} the tolerance itself (default
         {bf:-1}).{p_end}
-{synopt :{opth iter:ationlimit(#)}}Maximum number of refinement iterations
-        and of active-set passes in Step 1; {bf:0} {hline 1} {bf:50}
-        (default {bf:0}).{p_end}
+{synopt :{opth iter:ationlimit(#)}}Limit of the refinement iterations (the
+        refinement stops once they exceed it, i.e. after at most
+        {bf:iterationlimit()} + 1) and of the active-set passes in Step 1;
+        {bf:0} {hline 1} {bf:50} (default {bf:0}).{p_end}
 
 {syntab:Estimation (second step)}
 {synopt :{opt nofinal}}Skip Step 2, the convex correction, and return
@@ -137,12 +144,16 @@ shell:
         of {bf:x} (default {bf:1}). For {it:α} = 1 and {bf:Z} = {bf:I},
         {bf:z} is the minimum-norm (bounded) least-squares solution. To
         choose {it:α} by cross-validation, see {cmd:estat cvalpha}.{p_end}
-{synopt :{opth solv:er(string)}}Name of the CVXPY solver of Step 2, e.g.
-        {bf:clarabel}, {bf:osqp} or {bf:scs}. By default, OSQP is used for
-        {it:α} = 1 and CLARABEL otherwise, and a failed OSQP solve is
-        retried with CLARABEL; a named solver is not retried.{p_end}
+{synopt :{opth solv:er(string)}}Name of the CVXPY solver of Step 2,
+        e.g. {bf:clarabel}, {bf:osqp} or {bf:scs}. By default, OSQP is used
+        for {it:α} = 1 and CLARABEL otherwise. A failed OSQP solve is
+        retried with CLARABEL, a failed CLARABEL solve (also a named one)
+        with a smaller regularization and a failed solve of a named SCS with
+        scaled bounds; other named solvers are not retried.{p_end}
 {synopt :{opth cvx:opt(string asis)}}Python keyword arguments for the
-        CVXPY solver, e.g. {cmd:cvxopt(max_iter=1000)}.{p_end}
+        CVXPY solver, e.g. {cmd:cvxopt(max_iter=1000)}. Together with
+        {bf:solver()}, they are reused by the refits of
+        {cmd:estat}.{p_end}
 
 {syntab:Other}
 {synopt :{opt miss:ingokay}}Keep the observations with missing values
@@ -154,7 +165,8 @@ shell:
 {synopt :{opth condtol:erance(real)}}Relative singular-value cutoff of the
         condition numbers {cmd:e(kappaC)}, {cmd:e(kappaB)} and
         {cmd:e(kappaA)} (default {bf:1e-14}; a missing value also gives
-        {bf:1e-14}). It is independent of {bf:rcond()}.{p_end}
+        {bf:1e-14}). It is independent of {bf:rcond()} and is reused by the
+        refits of {cmd:estat}.{p_end}
 
 {synoptline}
 {p2colreset}{...}
@@ -183,7 +195,7 @@ See {ul:{bf:Postestimation}} for features available after estimation.{p_end}
 {cmd:clsp} implements the Convex Least Squares Programming (CLSP) estimator
 (Bolotov 2025), a two-step estimator for underdetermined, ill-posed or
 structurally constrained least-squares problems. The estimation follows the
-CLSP 5.0 methodology and is performed by the Python module {bf:pyclsp};
+CLSP 5.1 methodology and is performed by the Python module {bf:pyclsp};
 {helpb clspl2} is a pure Mata implementation of the special case
 {it:α} = 1.
 
@@ -299,10 +311,27 @@ discarded. The same {bf:A}ₖ is used throughout: in Step 1, in the bounded
 problem and its KKT check, in {bf:w}* and {it:ρ} and in the constraint of
 Step 2.
 
+{phang2}{c -} {bf:Exact zero rows.} A row of {bf:A}{bf:Z} whose
+coefficients are all exactly 0 is left out of {bf:A}ₖ: with {it:b}ᵢ = 0, it
+changes nothing, and with {it:b}ᵢ ≠ 0 (an inconsistent zero row), it only
+adds {it:b}ᵢ² to {it:ρ}² and to {cmd:e(residual)}². It does not count in
+the default cutoff, and {cmd:e(sv_discarded)}, which holds
+min({it:m}, {it:n}) − {cmd:e(rank)} values ({it:m} × {it:n} the shape of
+{bf:A}{bf:Z}), shows a zero for it only while the rows kept are fewer than
+the columns.{p_end}
+{phang2}{c -} {bf:Iterative refinement.} {bf:ẑ}₀ and the least-squares
+solutions on the free columns of the bounded problem (see below) are
+refined once: the residual of every row of {bf:A}ₖ is solved again with the
+same pseudoinverse, and the correction is kept if no row's residual grows
+by more than its rounding. The singular value decomposition mixes the rows
+at the rounding level of the largest ones; the correction solves the
+residual of each row in its own scale and lies in the range of the
+pseudoinverse, so that {bf:ẑ}₀ stays the minimum-norm solution.{p_end}
 {phang2}{c -} {bf:Cutoff.} The default {cmd:rcond(0)} is
-√(max(rows, columns)·{it:ε}) with the machine epsilon {it:ε}; it grows with
-the number of rows of {bf:A}. {cmd:rcond(-1)} uses {cmd:tolerance()}, and
-a number in (0, 1) is used as given.{p_end}
+√(max({it:m}, {it:n})·{it:ε}) with the machine epsilon {it:ε}, {it:m} the
+rows of {bf:A} that are not exactly zero and {it:n} its columns; it grows
+with the number of rows of {bf:A}. {cmd:rcond(-1)} uses {cmd:tolerance()},
+and a number in (0, 1) is used as given.{p_end}
 {phang2}{c -} {bf:A discarded singular value is an exact zero.} With
 {bf:A} = diag(1, 10⁻⁹) and {bf:b} = (1, 2)ᵀ, the default cutoff gives
 {bf:x} = (1, 0)ᵀ and {it:ρ} = 2, although (1, 2·10⁹)ᵀ fits {bf:b}
@@ -327,13 +356,14 @@ and Parker. Its iterates are always feasible, so that {bf:ẑ} satisfies the
 bounds exactly; without bounds, {bf:ẑ} = {bf:ẑ}₀.
 
 {phang2}{c -} {bf:Outcome.} {cmd:e(step1)} is {it:converged},
-{it:bvls fallback} ({cmd:scipy.optimize.lsq_linear} after a failure, with a
-note) or {it:not converged: <reason>} (the last feasible point is kept,
-with a note). On convergence, {bf:ẑ} satisfies the Karush-Kuhn-Tucker (KKT)
-conditions within the tolerance; the largest violation is
-{cmd:e(kkt_error)} (without bounds, the unweighted largest
-|{bf:a}ⱼᵀ({bf:A}ₖ{bf:ẑ}₀ − {bf:b})| over the columns {bf:a}ⱼ of
-{bf:A}ₖ).{p_end}
+{it:bvls fallback} ({cmd:scipy.optimize.lsq_linear} with {cmd:tol=1e-15}
+after a failure, with a note) or {it:not converged: <reason>} (the last
+feasible point is kept, with a note). On convergence, {bf:ẑ} satisfies the
+Karush-Kuhn-Tucker (KKT) conditions of every variable within its own
+tolerance; the largest violation is {cmd:e(kkt_error)} (without bounds, the
+unweighted largest |{bf:a}ⱼᵀ({bf:A}ₖ{bf:ẑ}₀ − {bf:b})| over the columns
+{bf:a}ⱼ of {bf:A}ₖ). A repeated active set (a cycle) whose point passes the
+KKT verification ends with {it:converged}.{p_end}
 {phang2}{c -} {bf:Uniqueness.} The fitted vector {bf:A}ₖ{bf:ẑ} is unique;
 {bf:ẑ} itself is unique only if the free columns have full column
 rank.{p_end}
@@ -345,10 +375,30 @@ bounds from {cmd:e(x)}, {cmd:e(x_lb)} and {cmd:e(x_ub)} with an explicit
 tolerance.{p_end}
 {phang2}{c -} {bf:Requirements.} Bounds require a diagonal (0/1) {bf:Z},
 and the coordinates excluded by {bf:Z} must admit 0.{p_end}
-{phang2}{c -} {bf:Tolerances.} The bound and KKT tolerances follow the
-scale of {bf:A} and {bf:b}, so that multiplying {bf:C}, {bf:M} and {bf:b}
-by a common factor does not change the bounded first step.
-{cmd:iterationlimit()} limits the active-set passes.{p_end}
+{phang2}{c -} {bf:Tolerances.} The tolerances are componentwise, one per
+variable. A variable is released from its bound when its KKT violation
+exceeds the rounding level of its gradient, made up of the rounding levels
+of its own rows, and a solution is accepted when every violation is at
+most {cmd:tolerance()} times the terms of its own gradient (at least that
+rounding level); the bound tolerance of a variable is {cmd:tolerance()}
+times its size in its smallest row. A single tolerance in the scale of the
+largest gradient hid the violation of a small variable next to large ones:
+with {bf:C} = {bf:I}₂, {bf:b} = (1, 10¹⁵)ᵀ and 0 ≤ {it:x}₁ ≤ 2,
+{bf:pyclsp} 5.0.1 returned {bf:ẑ} = (0, 10¹⁵)ᵀ with {it:ρ} = 1 as
+{it:converged}. A free
+variable whose clipping to its bound changes a row by more than its
+rounding level is fixed at the bound, and the free problem is solved again.
+Multiplying {bf:C}, {bf:M} and {bf:b} by a common factor does not change
+the bounded first step. {cmd:iterationlimit()} limits the active-set
+passes.{p_end}
+{pmore}The tolerances are per variable, not per row: if the rows of one
+variable differ in scale by more than about 10⁵, the residual of its small
+rows can stay below the tolerance of its gradient, and Step 1 can stop
+short of the minimizer without a note. Blocks of rows with no variable in
+common are solved apart when their scales differ (see
+{it:Connected blocks and row scales} below). For a consistent system,
+divide the rows of {bf:C}, {bf:S}, {bf:M} and {bf:b} by their
+norms.{p_end}
 
 {pstd}
 {bf:Residual-sign refinement (r() > 1).} If {cmd:r()} > 1 and the problem
@@ -363,9 +413,11 @@ of a Ridge-type compromise in {bf:x} instead of the least-squares fit of
 {phang2}{c -} {bf:Statistics.} {cmd:e(nrmse)} and {cmd:e(residual)} refer
 to the augmented system and may be close to 0; {cmd:e(nrmse_partial)} and
 {cmd:e(r2_partial)} still measure {bf:b}_M − {bf:M}{bf:x}.{p_end}
-{phang2}{c -} {bf:Stopping.} The iteration stops when the NRMSE changes by
-less than {cmd:tolerance()}, after {cmd:r()} iterations or at
-{cmd:iterationlimit()}; {cmd:e(r)} reports the iterations
+{phang2}{c -} {bf:Stopping.} Entries of {bf:e} with |{it:e}ᵢ| ≤
+{cmd:tolerance()}·(|{bf:b}_M| + |{bf:M}|·|{bf:x}|)ᵢ, in the terms of their
+own row, count as exact zeros. The iteration stops when the NRMSE changes
+by less than {cmd:tolerance()}, after {cmd:r()} iterations or once the
+iterations exceed {cmd:iterationlimit()}; {cmd:e(r)} reports the iterations
 performed.{p_end}
 
 {pstd}
@@ -386,8 +438,9 @@ selects among the equally well-fitting solutions.
 {bf:ρ and residual.} {it:ρ} ({cmd:e(rho)}) is the smallest residual norm
 of the retained system {bf:A}ₖ under the bounds. {cmd:e(residual)} =
 ‖{bf:b} − {bf:A}{bf:z}‖₂ uses the original {bf:A}; it equals {it:ρ} (up
-to solver accuracy) unless singular values were discarded. Two
-consequences follow:
+to solver accuracy) unless singular values were discarded. Both norms,
+like {cmd:e(eq_error)}, the NRMSE, the partial R² and the sensitivity bands,
+are computed without overflow or underflow. Two consequences follow:
 
 {phang2}{c -} a fit can be {it:optimal} with {it:ρ} > 0, in an
 inconsistent system or when {cmd:rcond()} discarded a direction needed for
@@ -402,7 +455,9 @@ and the fit is {it:optimal} with {bf:x} = (1, 1)ᵀ, {it:ρ} = 0 and
 Properties of the program:
 
 {phang2}{c -} for {it:α} > 0, {bf:z}* is unique; for {it:α} = 0 (Lasso),
-several minimizers may exist, and the solver returns one of them;{p_end}
+several minimizers with the same L1 distance may exist, and the solver
+returns one of them, which can differ between versions, solvers and
+platforms ({it:ρ} and the L1 distance do not);{p_end}
 {phang2}{c -} the residual ‖{bf:b} − {bf:A}ₖ{bf:z}*‖₂ = {it:ρ} is the same
 for every {it:α};{p_end}
 {phang2}{c -} for {it:α} = 1 and {bf:Z} = {bf:I}, {bf:z}* is the
@@ -424,50 +479,159 @@ with {cmd:estat cvalpha}.
 {pstd}
 {bf:Solvers and verification.} Step 2 returns the anchor {bf:ẑ}₀ without a
 solver if it is already feasible; otherwise, a CVXPY solver is run, and its
-solution is verified, polished for {it:α} = 1 and replaced by {bf:ẑ} (with
-a note) if it fails.
+solution is verified, polished and replaced by {bf:ẑ} (with a note) if it
+fails. Every tolerance of a row or a variable is componentwise: a row is
+held to its own terms (|{bf:A}ₖ|·|{bf:z}| + |{bf:w}*|)ᵢ and a variable to
+its own size, each with an absolute floor equal to the rounding error of the
+quantity computed (for a row, the rounding of its own unknowns and of a
+truncated {bf:A}ₖ), so that a small row or variable is checked in its own
+scale next to large ones. Two checks of the whole point use the scale
+{it:s}ᵤ = ‖{bf:ẑ}‖∞ of the unknowns: the error in the units of {bf:z},
+‖{bf:A}ₖ⁺({bf:A}ₖ{bf:z} − {bf:w}*)‖₂, and the objective.
 
-{phang2}{c -} {bf:Feasible anchor.} If {bf:ẑ}₀, clipped to the bounds,
-satisfies the bounds and {bf:A}ₖ{bf:z} = {bf:w}* within the tolerance, it
-is returned; {cmd:e(final_status)} is {it:optimal} and {cmd:e(solver)}
-{it:none (anchor feasible)}. If the anchor is not feasible and the system
+{phang2}{c -} {bf:Feasible anchor.} If every component of {bf:ẑ}₀ lies
+within {cmd:tolerance()} times its own size of its bounds, and the clipped
+anchor meets every row of {bf:A}ₖ{bf:z} = {bf:w}* within
+({cmd:tolerance()} + 30{it:ε}) times its terms (plus its floor) and has an
+error in the units of {bf:z} of at most {cmd:tolerance()}·{it:s}ᵤ, it is
+returned; {cmd:e(final_status)} is {it:optimal} and {cmd:e(solver)}
+{it:none (anchor feasible)}. The check of each row matters next to large
+rows: for {it:x} + {it:y} = 0, {it:y} + {it:z} = 1, {it:t} = 10⁸ and
+{it:x} ≥ 0, the clipped anchor (0, 1/3, 2/3, 10⁸)ᵀ misses the first row by
+100%, but by only 1/3 normwise, while {bf:ẑ} = (0, 0, 1, 10⁸)ᵀ is exact and
+is returned for every {it:α}. If the anchor is not feasible and the system
 has no rows or no columns, the clipped anchor is the exact minimizer and is
 returned with {it:none (no equality rows)}.{p_end}
 {phang2}{c -} {bf:Solver.} By default, OSQP is used for {it:α} = 1 (with
 {cmd:eps_abs} = {cmd:eps_rel} = 10⁻¹⁰ and {cmd:max_iter} = 100000 unless
 given in {cmd:cvxopt()}) and CLARABEL otherwise. If the default OSQP fails,
 returns {it:optimal_inaccurate} or fails the verification, the program is
-solved once more by CLARABEL; {cmd:e(retry)} reports the reason. A solver
-named in {cmd:solver()} is not retried. {cmd:e(solver)} reports the solver
-actually used.{p_end}
-{phang2}{c -} {bf:Verification.} The solution must satisfy the bounds
-within the tolerance {cmd:e(tol_v)} (hidden), meet {bf:A}ₖ{bf:z} = {bf:w}*
-within a tolerance in the units of {bf:b} and have an objective not larger
-than that of {bf:ẑ}. {cmd:e(bound_error)} and {cmd:e(eq_error)} report the
-achieved errors. A rejected solution gives {bf:z} = {bf:ẑ} and
-{cmd:e(final_status)} = {it:fallback: <reason>}.{p_end}
+solved once more by CLARABEL. If CLARABEL (the default, this retry or
+{cmd:solver(clarabel)}) fails in the same way, it is run once more with
+{cmd:static_regularization_constant} = 10⁻¹² instead of its default 10⁻⁸,
+unless this option is given in {cmd:cvxopt()}: the smaller regularization
+perturbs the rows less. A named SCS is retried once with its bounds scaled
+(see below); other named solvers are not retried. If the retries fail, a
+verified {it:optimal_inaccurate} solution of an earlier try is kept.
+{cmd:e(solver)} reports the solver actually used and {cmd:e(retry)} the
+reasons of the retries, separated by "; ".{p_end}
+{phang2}{c -} {bf:Scaling of the program.} The program is solved in the
+correction from the bounded Step 1 fit {bf:ẑ}, which meets every row, with
+every equality row divided by its own terms at {bf:ẑ} and every bound
+scaled to the size of its variable (except for OSQP and the first try of
+SCS), so that the absolute tolerances of the solver apply to every row and
+bound in its own scale; for 0 < {it:α} < 1, the objective is divided by the
+sum of its weights. Bounds that no minimizer can reach are not passed to
+the solver; the verification checks all bounds.{p_end}
+{phang2}{c -} {bf:Variables held by their rows.} If the target of a row
+lies, within the rounding of its terms, at the smallest (or largest) value
+that the row can take over the bounds, every variable of the row must lie
+at the bound that attains it, e.g. every cell of a zero total with
+{bf:x} ≥ 0. The solver leaves such variables at its own resolution, near
+the bound but not on it, and the clipped point can miss the row; a value
+within √{cmd:tolerance()} times the variable's own size of that bound is
+set to it.{p_end}
+{phang2}{c -} {bf:Verification.} Each variable may cross its bounds by at
+most √{cmd:tolerance()} times its own size (the point is then clipped),
+every row must satisfy |{bf:A}ₖ{bf:z} − {bf:w}*|ᵢ ≤
+√{cmd:tolerance()}·(|{bf:A}ₖ|·|{bf:z}| + |{bf:w}*|)ᵢ plus its floor, the
+error in the units of {bf:z} must not exceed
+{cmd:e(tol_v)} = √{cmd:tolerance()}·{it:s}ᵤ (hidden), and the objective must
+not exceed that of {bf:ẑ}, which is feasible for the program.
+‖{bf:A}ₖ{bf:z} − {bf:w}*‖₂ is not compared with a tolerance in the scale of
+the largest rows, which does not see a small row missed by 100%. The checks
+of the rows and of the units of {bf:z} are applied once more to the
+returned {bf:z} on every path, so that {cmd:e(final_status)} is never
+{it:optimal} with a row unmet in these terms. A rejected solution gives
+{bf:z} = {bf:ẑ}, which meets every row, and {cmd:e(final_status)} =
+{it:fallback: <reason>}. {cmd:e(bound_error)} and {cmd:e(eq_error)} report
+the achieved errors.{p_end}
 {phang2}{c -} {bf:Polish (α = 1).} A verified solution is polished on its
-active set by an exact projection and accepted only if it passes the same
-checks; {cmd:e(polish)} is {it:True} or {it:False} ({it:False} for
-{it:α} < 1 and a feasible anchor; {it:None} if Step 2 is skipped).{p_end}
+active set: the variables within √{cmd:tolerance()} times their own size of
+a bound are fixed there, and the others are projected exactly. The polished
+point is accepted only if every row is met within {cmd:tolerance()} times
+its terms (plus its floor), every bound within {cmd:tolerance()} times the
+size of its variable, the KKT sign conditions hold and the objective is not
+larger than that of the solver solution. A point that misses a row has the
+variables that it fixed in its unmet rows released and is projected once
+more, until an active set repeats; the active set is then detected with
+tighter thresholds. In {bf:pyclsp} 5.0.1, a 2 × 2 table with row totals
+(10⁸ + 1, 10⁷), column totals (1, 1.1·10⁸) and {bf:x} ≥ 0 was returned
+with the column total 1 fitted as 0.{p_end}
+{phang2}{c -} {bf:Exact polish.} With a diagonal {bf:Z}, a verified
+solution (for {it:α} = 1, after the polish above) is replaced by the exact
+minimizer of the Step 2 program, found by a primal active-set method
+started from it, whose tolerances are those of each row, variable and
+optimality condition. The polished point is kept only if it meets every row
+in its own terms, passes the check in the units of {bf:z} and has an
+objective not larger than that of the solver solution; otherwise, the solver
+solution is kept without a note. An interior-point solver meets the optimality
+conditions only relative to its largest terms: {it:x} + {it:y} = 3 with
+0 ≤ {it:x} ≤ 2, {it:y} ≥ 0, next to an independent block with the total
+2·10⁸, was returned at {it:α} = 0.35 as ({it:x}, {it:y}) = (0.83, 2.17)
+instead of (1.5, 1.5).{p_end}
+{phang2}{c -} {bf:Polish status.} {cmd:e(polish)} is {it:True} if a polished
+point was accepted, {it:False} otherwise (also for a feasible anchor, which
+is already exact) and {it:None} if Step 2 is skipped. {it:True} means that
+the point passed the checks of every row in its own terms; it does not
+guarantee that every small row is met in a connected block whose rows
+differ in scale by more than 10¹² (see below).{p_end}
 {phang2}{c -} {bf:Inaccurate solutions.} An {it:optimal_inaccurate}
 solution is verified like any other. The verification establishes
-approximate feasibility, not optimality of the Step 2 objective; for
-{it:α} = 1, optimality is established by the polish.{p_end}
+approximate feasibility, not optimality of the Step 2 objective; optimality
+is established by the polishes.{p_end}
+
+{pstd}
+{bf:Connected blocks and row scales.} The rows of {bf:A}{bf:Z} form
+connected blocks: two rows belong to one block if a chain of exact nonzero
+coefficients joins them (e.g. the totals of one table; two tables with no
+cell in common are two blocks). The blocks share no unknown, but a joint
+computation mixes them at the rounding level of the largest ones: with
+{bf:C} = {bf:I}₂, {bf:b} = (1, 10¹⁵)ᵀ and 0 ≤ {it:x}₁ ≤ 2, Step 1 returned
+{it:ẑ}₁ = 0 instead of 1 ({it:ρ} = 1 instead of 0).
+
+{phang2}{c -} {bf:Split.} With {cmd:r()} = 1 (or without model rows) and a
+diagonal {bf:Z}, if the scales of the blocks (the largest row term of each)
+differ by more than 10⁶, each block is solved as a model of its own: Step 1
+and Step 2, with all their tolerances at its own scales, but with the
+singular-value cutoff of the whole model, so that the split changes the
+computation, not the estimator. Otherwise, the model is solved
+whole.{p_end}
+{phang2}{c -} {bf:Assembly.} {cmd:e(zhat0)}, {cmd:e(zhat)}, {cmd:e(z)} and
+{cmd:e(n_fixed)} are assembled from the blocks, {cmd:e(rank)} adds up,
+{it:ρ} = √(∑{it:ρ}ₖ² + ∑{it:b}ᵢ²) ({it:b}ᵢ of the zero rows), and the
+statuses are combined: {cmd:e(step1)} is the first one other than
+{it:converged}, {cmd:e(final_status)} the first fallback (else
+{it:optimal_inaccurate} if a block has it), {cmd:e(solver)} the solvers
+that ran, joined by ", ", {cmd:e(retry)} the retries, {cmd:e(polish)}
+{it:True} if every block that ran a solver was polished, and
+{cmd:e(tol_v)} and {cmd:e(kkt_error)} the largest. An unknown in no row
+takes its anchor 0 clipped to its bounds.{p_end}
+{phang2}{c -} {bf:Supported range.} Within a connected block, a row is met
+to its own terms only while the row scales
+(|{bf:A}|·|{bf:ẑ}| + |{bf:b}|)ᵢ of its block differ by at most 10¹² (rows
+whose terms are rounding noise do not count). Beyond that, a note says that
+the small rows may be inaccurate, also if {cmd:e(final_status)} is
+{it:optimal} and {cmd:e(polish)} {it:True}. In external tests, the first
+failures appeared at about 5·10¹⁴.{p_end}
 
 {pstd}
 {bf:Choosing α by cross-validation.} {cmd:estat cvalpha} splits the model
 rows at random into {it:K} folds; the constraint rows are never held out.
 For every candidate {it:α}, the model is refitted without each fold, and
 the root mean squared prediction error (RMSE) of the held-out {bf:b}_M is
-averaged over the folds. Ties are resolved in favor of the largest valid
-{it:α} ({it:α} = 1 if it is a candidate).
+averaged over the folds. The largest valid {it:α} ({it:α} = 1 if it is a
+candidate) is selected if its mean RMSE lies within
+{cmd:tolerance()}·max({it:m}, rms({bf:b}_M)) of the smallest mean RMSE
+{it:m}; otherwise, the {it:α} with the smallest mean RMSE is selected, so
+that between other values of {it:α} whose mean RMSEs agree up to rounding
+the choice depends on rounding.
 
 {phang2}{c -} {bf:Uninformative comparison.} {it:α} can change the
 estimate only with active bounds or signed slacks. Without model rows, with
 fewer model rows than folds, with {cmd:nofinal} or without active bounds or
 signed slacks under a diagonal {bf:Z}, no refit is made, and
-{cmd:r(informative)} is 0 with {cmd:r(best)} = 1.{p_end}
+{cmd:r(informative)} is {it:False} with {cmd:r(best)} = 1.{p_end}
 {phang2}{c -} {bf:Failed fold fits.} A failed fold fit is retried once
 with CLARABEL; an {it:α} with a failed fold is excluded from the selection
 (column {bf:valid} of {cmd:r(cv)}).{p_end}
@@ -513,6 +677,14 @@ condition-weighted heuristics without statistical coverage.{p_end}
 
 {marker postestimation}{...}
 {title:Postestimation}
+
+{pstd}
+The refits of {cmd:estat corr}, {cmd:estat ttest, simulate} and
+{cmd:estat cvalpha} use the settings of the fit, {cmd:condtolerance()},
+{cmd:solver()} and {cmd:cvxopt()} included. Options in {cmd:cvxopt()} that
+the solver of a refit rejects (e.g. an unknown name) are dropped there, and
+options given without {cmd:solver()} are reused only at an {it:α} with the
+same default solver (OSQP for {it:α} = 1, CLARABEL otherwise).
 
 {pstd}
 Row-deletion correlogram: the total RMSA of the constraint rows and the
@@ -563,7 +735,7 @@ Bootstrap or Monte Carlo t-test for the mean of the NRMSE:
         {bf:123456789}).{p_end}
 {synopt :{opth dist:ribution(string)}}Distribution of the simulated
         {bf:b}: {bf:normal} (standard), {bf:uniform} (on [−1, 1)) or
-        {bf:laplace} (scale 1) (default {bf:normal}). Requires
+        {bf:laplace} (scale 1) (default {bf:normal}). Used with
         {bf:simulate}.{p_end}
 {synopt :{opt part:ial}}Test the partial NRMSE: in the simulation, the
         entries of {bf:b}_C are kept and those of {bf:b}_M are
@@ -605,8 +777,10 @@ Choice of {it:α} by {it:K}-fold cross-validation over the model rows:
 The rows of {bf:M} are split at random into folds; the rows of {bf:C} are
 never held out. For each fold and candidate, the model is refitted without
 the held-out rows, and the root mean squared prediction error (RMSE) of
-their {bf:b} is recorded. Ties are resolved in favor of the largest valid
-{it:α} ({it:α} = 1 if it is a candidate).
+their {bf:b} is recorded. The largest valid {it:α} ({it:α} = 1 if it is a
+candidate) is selected if its mean RMSE lies within the tie tolerance of
+the smallest one; otherwise, the {it:α} with the smallest mean RMSE is
+selected (see {help clsp##methods:Methods}).
 
 {pstd}
 The result is not informative (best {it:α} = 1) if there are no or too
@@ -635,14 +809,16 @@ The same estimator is available in Python
 ({browse "https://pypi.org/project/pyclsp/":pyclsp}), R
 ({browse "https://cran.r-project.org/package=rclsp":rclsp}), Julia
 ({browse "https://github.com/econcz/CLSP.jl":CLSP.jl}, a port of rclsp) and
-MATLAB ({browse "https://github.com/econcz/mclsp":mclsp}); their READMEs
-contain the same examples with their output.
+MATLAB ({browse "https://github.com/econcz/mclsp":mclsp}), whose Julia and
+MATLAB ports follow the CLSP 5.0 methodology; their READMEs contain similar
+examples with their output (examples with random data differ by the
+random-number generator).
 
 {marker examples}{...}
 {title:Examples}
 
         * AP (TM), based on a symmetric input-output table, with 10% of
-        * known values
+        * known values measured with noise
         {cmd:. clear}
         {cmd:. local seed = 123456789}
         {cmd:. set   seed  `seed'}
@@ -661,7 +837,8 @@ contain the same examples with their output.
         {cmd:. mata: st_matrix("M",      M)}
         {cmd:. mata: b_row  = quadrowsum(X_true) }
         {cmd:. mata: b_col  = quadcolsum(X_true)'}
-        {cmd:. mata: b_val  =        vec(X_true)[idx,.]}
+        {cmd:. mata: b_val  =        vec(X_true')[idx,.] :* }{...}
+{cmd:(1 :+ 0.1 * rnormal(rows(idx), 1, 0, 1))}
         {cmd:. mata: st_matrix("rhs",    b_row\b_col\b_val)}
         {cmd:. quiet clsp ap, b(rhs) model(M) m(`m') p(`p') lowerbound(0)}
         {cmd:. quiet estat corr,  bar}
@@ -669,7 +846,7 @@ contain the same examples with their output.
 
         * results
         {cmd:. display "true X:"}
-        {cmd:. matlist X_true}
+        {cmd:. matlist X_true, nohalf}
         {cmd:. display "X_hat: "}
         {cmd:. matlist e(x)}
         {cmd:. mata: ss_res = sum((st_matrix("X_true")  - }{...}
@@ -678,7 +855,7 @@ contain the same examples with their output.
 {cmd:mean(st_matrix("X_true"))) :^2)}
         {cmd:. mata: st_numscalar("r2_user", 1 - ss_res/ss_tot)}
         {cmd:. di as res %-32s "R2_user_defined:" %5.4f r2_user}
-        {cmd:. estat ttest, samplesize(30) seed(`seed') distribution(normal)}
+        {cmd:. estat ttest, samplesize(30) seed(`seed')}
 
         * CMLS (RP), based on known stationary points and curvature signs of
         * y = Dx + e, x to be estimated (x is labeled beta in regression
@@ -720,8 +897,7 @@ contain the same examples with their output.
         {cmd:. matlist e(x)'}
         {cmd:. display "slacks fixed at 0 (violated curvature rows): " }{...}
 {cmd:e(n_fixed)}
-        {cmd:. estat ttest, samplesize(30) seed(`seed') }{...}
-{cmd:distribution(normal) partial}
+        {cmd:. estat ttest, samplesize(30) seed(`seed') partial}
 
         * CMLS (RP) with an inequality restriction beta_1 + beta_2 <= 1
         * encoded in S (S_11 = +1): without slacksign, the row is absorbed by
@@ -829,6 +1005,19 @@ contain the same examples with their output.
 {cmd:300) scale}
         {cmd:. matlist e(x)'}
 
+        * General problem with rows of very different scales: blocks with no
+        * unknown in common are solved apart (x_1 = 1 next to x_2 = 1e15 with
+        * 0 <= x_1 <= 2), while a connected block whose rows differ in scale
+        * by more than 1e12 gives a note
+        {cmd:. matrix C = I(2)}
+        {cmd:. matrix b = (1 \ 1e15)}
+        {cmd:. quiet clsp general, b(b) c(C) lowerbound(0 .) upperbound(2 .)}
+        {cmd:. matlist e(x)', format(%18.0g)}
+        {cmd:. matrix C = (1, 1 \ 0, 1)}
+        {cmd:. matrix b = (1e15 + 1 \ 1)}
+        {cmd:. clsp general, b(b) c(C) lowerbound(0)}
+        {cmd:. matlist e(x)', format(%18.0g)}
+
         * AP (TM), based on known row and column sums of X (3 x 3), X to be
         * estimated, without and with non-negativity bounds
         {cmd:. clear}
@@ -873,9 +1062,12 @@ contain the same examples with their output.
        {hline 1} the default cutoff, {bf:-1} {hline 1} the
        tolerance){p_end}
 {synopt:{cmd:e(tolerance)}}tolerance of the estimator{p_end}
+{synopt:{cmd:e(cond_tolerance)}}relative cutoff of the condition numbers
+       ({cmd:condtolerance()}){p_end}
 {synopt:{cmd:e(alpha)}}weight {it:α} of the Step 2 objective{p_end}
 {synopt:{cmd:e(rank)}}effective rank of {bf:A}{bf:Z}, i.e. the rank of
-       {bf:A}ₖ{p_end}
+       {bf:A}ₖ (of a model split into blocks, the sum over the
+       blocks){p_end}
 {synopt:{cmd:e(rho)}}{it:ρ} = ‖{bf:b} − {bf:w}*‖₂, the smallest residual
        norm of the retained system {bf:A}ₖ under the bounds (missing with
        {bf:nofinal}){p_end}
@@ -898,11 +1090,13 @@ contain the same examples with their output.
        working set of Step 1, i.e. fixed at a bound; it is not the number
        of binding bounds, since a free component can also end at a
        bound{p_end}
-{synopt:{cmd:e(kkt_error)}}largest KKT violation of Step 1 (without
+{synopt:{cmd:e(kkt_error)}}largest KKT violation of Step 1; on
+       convergence, each violation is at most its own tolerance (without
        bounds, of {bf:ẑ}₀, unweighted){p_end}
 {synopt:{cmd:e(bound_error)}}largest bound violation of {bf:z}{p_end}
 {synopt:{cmd:e(eq_error)}}equality error ‖{bf:A}ₖ{bf:z} − {bf:w}*‖₂ of
-       Step 2 (missing with {bf:nofinal}){p_end}
+       Step 2, whose rows are verified in their own terms (missing with
+       {bf:nofinal}){p_end}
 
 {p2col 5 23 26 2: Macros}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
@@ -919,11 +1113,15 @@ contain the same examples with their output.
        {bf:optimal_inaccurate}, {bf:skipped} or
        {bf:fallback: }{it:reason}{p_end}
 {synopt:{cmd:e(solver)}}solver of Step 2, e.g. {bf:OSQP}, {bf:CLARABEL} or
-       {bf:none (anchor feasible)}{p_end}
-{synopt:{cmd:e(retry)}}reason of a retry with CLARABEL, or
+       {bf:none (anchor feasible)} (of a model split into blocks, the
+       solvers that ran, separated by ", "){p_end}
+{synopt:{cmd:e(retry)}}reasons of the retries of Step 2, separated by
+       "; ", or {bf:None}{p_end}
+{synopt:{cmd:e(polish)}}whether the Step 2 solution was polished,
+       i.e. passed the checks of the exact solution, every row in its own terms
+       ({it:α} = 1: on its active set; with a diagonal {bf:Z}, every
+       {it:α}: by the exact polish): {bf:True}, {bf:False} or
        {bf:None}{p_end}
-{synopt:{cmd:e(polish)}}outcome of the polish of the {it:α} = 1 solution
-       on its active set: {bf:True}, {bf:False} or {bf:None}{p_end}
 {synopt:{cmd:e(seed)}}random seed of {cmd:estat ttest} and
        {cmd:estat cvalpha}{p_end}
 {synopt:{cmd:e(distribution)}}distribution of the simulated {bf:b} in
@@ -1030,9 +1228,10 @@ The notes, their meaning and remedies:
 
 {phang}{bf:note: Bounded least-squares active set did not converge}
 {bf:(<reason>); using scipy BVLS}{p_end}
-{pmore}The active-set method of the bounded Step 1 cycled ({it:cycle}),
-reached {cmd:iterationlimit()} passes ({it:iteration_limit}) or failed the
-KKT verification ({it:KKT error … > tol_g = …}).
+{pmore}The active-set method of the bounded Step 1 cycled at a point that
+failed the KKT verification ({it:cycle}), reached {cmd:iterationlimit()}
+passes ({it:iteration_limit}) or failed the KKT verification
+({it:KKT error …, … times its componentwise tolerance}).
 {cmd:scipy.optimize.lsq_linear} solved the same problem, and its solution
 passed the same verification; {cmd:e(step1)} is {it:bvls fallback}.
 {it:Remedy:} usually none, since the result is a verified bounded
@@ -1052,21 +1251,42 @@ estimate as a least-squares solution; equilibrate the columns with
 {cmd:scale} (or rescale the columns and the bounds before the fit) or
 discard near-null directions with a larger {cmd:rcond()}.{p_end}
 
+{phang}{bf:note: the rows of a connected block of A differ in scale by a}
+{bf:factor of … (> 1e+12): its small rows are met only to the rounding of}
+{bf:its large ones, and their fit may be inaccurate}{p_end}
+{pmore}In a connected block of {bf:A}ₖ, the row scales
+(|{bf:A}|·|{bf:ẑ}| + |{bf:b}|)ᵢ differ by more than the supported range,
+10¹² (see {it:Connected blocks and row scales} in
+{help clsp##methods:Methods}): the singular value decomposition, the
+least-squares solves and the solvers meet the small rows only to about
+{it:ε} times the large ones. The result is still returned, also as
+{it:optimal} with {cmd:e(polish)} {it:True}. {it:Remedy:} check the small
+rows of the block ({bf:b} − {bf:A}{bf:z}); measure the large and the small
+quantities in units closer to each other, or model them as separate blocks
+(no unknown in common), which are solved apart.{p_end}
+
 {phang}{bf:note: Step 2 failed (<reason>); falling back to zhat}{p_end}
 {pmore}The solution of Step 2 was not accepted: the solver raised an error,
 returned a status other than {it:optimal} or {it:optimal_inaccurate} or
-failed the verification ({it:verification failed: …} or, for the check of
-the returned solution, {it:final verification failed: …}). With the default
-solver for {it:α} = 1 (OSQP), this happens only after a retry with
-CLARABEL. The Step 1 estimate is returned ({cmd:e(z)} = {cmd:e(zhat)}),
-{cmd:e(final_status)} is {it:fallback: <reason>}, and {cmd:e(residual)} is
-that of {bf:ẑ}.{p_end}
+failed the verification ({it:verification failed: a bound is crossed by …}
+{it:times its tolerance}, {it:… ‖A_k⁺·(A_k·z - w*)‖₂ = … > tol_v = …},
+{it:… a row of A_k·z = w* is unmet by … times its tolerance} for a row
+missed in its own terms, e.g. a small row next to large ones, or
+{it:objective … exceeds that of zhat}; {it:final verification failed: …}
+for the check of the returned solution). With the default solvers or
+{cmd:solver(clarabel)}, this happens only after the retries (with CLARABEL,
+and with CLARABEL at {cmd:static_regularization_constant} = 10⁻¹²), with
+{cmd:solver(scs)} after its retry on scaled bounds. The Step 1 estimate is
+returned ({cmd:e(z)} = {cmd:e(zhat)}), {cmd:e(final_status)} is
+{it:fallback: <reason>}, and {cmd:e(residual)} is that of {bf:ẑ}.{p_end}
 {pmore}{it:Remedy:} the Step 1 estimate remains a (bounded) least-squares
 solution, and only the selection by {it:α} is lost. Try {cmd:scale},
-another solver ({cmd:solver(clarabel)}, {cmd:solver(ecos)} or
-{cmd:solver(scs)}) or solver options in {cmd:cvxopt()}. Without active
-bounds or signed slacks and with a diagonal {bf:Z}, Step 2 does not change
-{bf:ẑ}, and {cmd:nofinal} skips it.{p_end}
+another solver ({cmd:solver(clarabel)}, {cmd:solver(ecos)} or the less
+accurate first-order {cmd:solver(scs)}) or solver options in
+{cmd:cvxopt()}; for an unmet row, {it:α} = 1 (whose polish usually meets
+every row) or tighter solver tolerances. Without active bounds or signed
+slacks and with a diagonal {bf:Z}, Step 2 does not change {bf:ẑ}, and
+{cmd:nofinal} skips it.{p_end}
 
 {phang}{bf:note: corr(): <N> of <k> refits failed (<reasons>)}{p_end}
 {pmore}{it:N} of the {it:k} row-deletion refits of {cmd:estat corr} had a
@@ -1088,12 +1308,13 @@ the test uses the NRMSE of all rows. {it:Remedy:} omit
 
 {phang}{bf:note: The NRMSE is not finite (sd(b) = 0); p-values are}
 {bf:undefined (nan).}{p_end}
-{pmore}The observed NRMSE or a value of the null sample is infinite, i.e.
-sd({bf:b}) = 0 (for {cmd:partial}, the standard deviation of {bf:b}_M).
+{pmore}The observed NRMSE or a value of the null sample is infinite,
+i.e. sd({bf:b}) = 0 (for {cmd:partial}, the standard deviation of
+{bf:b}_M).
 The p-values are missing, and so are the mean and the standard deviation of
 the null sample if it is not finite. {it:Remedy:} expected for a constant
-right-hand side; use {cmd:e(residual)} instead of the normalized
-statistics.{p_end}
+right-hand side (all entries exactly equal); use {cmd:e(residual)} instead
+of the normalized statistics.{p_end}
 
 {phang}{bf:note: The null NRMSE sample has zero variance; p-values are}
 {bf:undefined (nan).}{p_end}
@@ -1116,8 +1337,8 @@ above.{p_end}
 {it:every α} (no refits are made in these four cases), {it:no valid α},
 {it:one valid α} or {it:all α give the same predictions}. {cmd:r(best)} is
 1 (missing if no {it:α} or {it:α} = 1 itself is invalid), and
-{cmd:r(informative)} is 0. {it:Remedy:} expected when {it:α} cannot change
-the estimate; keep {it:α} = 1. Otherwise, reduce {cmd:folds()}.{p_end}
+{cmd:r(informative)} is {it:False}. {it:Remedy:} expected when {it:α} cannot
+change the estimate; keep {it:α} = 1. Otherwise, reduce {cmd:folds()}.{p_end}
 
 {marker limitations}{...}
 {title:Limitations}
@@ -1148,11 +1369,22 @@ no effect.{p_end}
 if the full system has an exact solution. {cmd:e(kappaA)} and the
 sensitivity bands are computed from {bf:A} itself.{p_end}
 {pmore}The default cutoff √(max(rows, columns)·{it:ε}) grows with the
-number of rows, so that duplicating rows can discard a direction near the
-cutoff: {bf:C} = diag(1, 2.5·10⁻⁸) with {bf:b} = (1, 1)ᵀ gives {bf:x} =
-(1, 4·10⁷)ᵀ, but the same rows stacked twice give (1, 0)ᵀ. Specify a
+number of rows (exact zero rows do not count), so that duplicating rows can
+discard a direction near the cutoff: {bf:C} = diag(1, 2.5·10⁻⁸) with
+{bf:b} = (1, 1)ᵀ gives {bf:x} = (1, 4·10⁷)ᵀ, but the same rows stacked twice
+give (1, 0)ᵀ. Specify a
 numeric {cmd:rcond()} to compare fits of different sizes on the same
 numerical range.{p_end}
+{phang}{c -} {bf:Rows of very different scales.} Blocks of {bf:A} with no
+unknown in common are solved apart when their scales differ by more than
+10⁶, but within a connected block the rows are met to their own terms only
+while their scales (|{bf:A}|·|{bf:ẑ}| + |{bf:b}|)ᵢ differ by at most 10¹².
+Beyond that, a note is displayed, and small rows (e.g. totals of 1 in a
+table with totals of 10¹⁴) may be inaccurate although
+{cmd:e(final_status)} is {it:optimal} and {cmd:e(polish)} is {it:True}.
+Within the range, a variable whose own rows differ in scale by more than
+about 10⁵ can still stop short of its minimizer in Step 1 (see
+{it:Tolerances} in {help clsp##methods:Methods}).{p_end}
 {phang}{c -} {bf:Ill-conditioning is reported, not removed.} A singular
 value above the cutoff is kept, and the estimate inherits its sensitivity:
 for {bf:M} = diag(1, 10⁻⁶), changing {it:b}₂ from 10⁻⁶ to 2·10⁻⁶ changes
@@ -1166,9 +1398,18 @@ least-squares minimizer on {bf:A}ₖ: its fitted vector is unique, but
 rank.{p_end}
 {pmore}The minimum-norm (bounded) least-squares solution is obtained only
 by Step 2 with {it:α} = 1 and {bf:Z} = {bf:I}: exact up to rounding if
-{cmd:e(polish)} is {it:True} or the anchor is feasible, otherwise within
-the solver accuracy. Other values of {it:α} select by the L1/L2 distance to
-the unbounded estimate {bf:ẑ}₀, not by the norm of {bf:z}.{p_end}
+{cmd:e(polish)} is {it:True} or the anchor is feasible, within the
+supported range of row scales, otherwise within the solver accuracy. Other
+values of {it:α} select by the L1/L2 distance to the unbounded estimate
+{bf:ẑ}₀, not by the norm of {bf:z}.{p_end}
+{phang}{c -} {bf:Residual signs across implementations.} With {cmd:r()} > 1,
+the sign of each model-row residual determines its slack in the next fit.
+If a residual is near zero, rounding can change its sign or make it count
+as zero; a small known cell that shares a row or column with large cells is
+fitted only to their rounding, about {it:ε} times the largest values. Even
+with identical inputs, {bf:pyclsp} (used by {cmd:clsp}), {bf:rclsp} and
+{helpb clspl2} can then return substantially different estimates of
+{bf:x}. The default {cmd:r(1)} skips this refinement.{p_end}
 {phang}{c -} {bf:Units and r() > 1.} Multiplying {bf:C}, {bf:S}, {bf:M}
 and {bf:b} by a common factor leaves the estimate unchanged for {cmd:r()} =
 1 (with {cmd:scale} for {it:α} = 0 and {it:α} = 1), since the tolerances
@@ -1193,14 +1434,15 @@ Lasso estimate, but with {bf:b} and the bounds multiplied by 100,
 between 0 and 1 of {cmd:estat cvalpha} are therefore comparable only within
 fixed units. Fix the units of the data before choosing {it:α}, or use
 {it:α} = 0 or {it:α} = 1.{p_end}
-{phang}{c -} {bf:Scaling.} The tolerances are relative, but by default the
-columns are not scaled, and columns of very different magnitude are hard
-for both steps. In 30 random bounded regression problems
-({cmd:lowerbound(0)}) for each of three ranges of column scales, spanning
-10¹², 10¹⁶ and 10²⁰, the bounded Step 1 did not end with {it:converged} in
-0, 8 and 9 problems, and Step 2 fell back to {bf:ẑ} in 1, 11 and 8
-problems; with {cmd:scale} (or with columns rescaled to unit norm before
-the fit), there were no such failures.{p_end}
+{phang}{c -} {bf:Scaling.} The tolerances are relative (to the terms of each
+row and of each gradient component, the size of each unknown, the scale of
+the unknowns and {it:σ}ₘₐₓ), but by default the columns are not scaled, and
+columns of very different magnitude are hard for both steps. In 30 random
+bounded regression problems ({cmd:lowerbound(0)}) for each of three ranges
+of column scales, spanning 10¹², 10¹⁶ and 10²⁰, the bounded Step 1 did not
+end with {it:converged} in 0, 8 and 9 problems, and Step 2 fell back to
+{bf:ẑ} in 1, 11 and 8 problems; with {cmd:scale} (or with columns rescaled
+to unit norm before the fit), there were no such failures.{p_end}
 {pmore}If no singular values are discarded, scaling does not change the
 (bounded) least-squares fit, but it changes the minimum-norm selection of
 underdetermined problems, which is then made in the scaled
@@ -1247,6 +1489,61 @@ figures vary between runs by about 10%):{p_end}
 {col 9}{hline 74}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.1.0}
+
+{pstd}
+Version 2.1.0 follows the CLSP 5.1 methodology of {bf:pyclsp} 5.1.0, which it
+requires:
+
+{p 8 10 2}
+- every tolerance of a row or a variable is componentwise, with an absolute
+floor equal to the rounding error of the quantity computed: the bounded first
+step judges every variable against the magnitude of its own terms, and Step 2
+checks every row of the point it returns in its own terms, so that small cells
+next to large ones are no longer set to their bound;{p_end}
+{p 8 10 2}
+- Step 2 is solved in the correction from the bounded Step 1 fit, with every
+row scaled to its own terms and every bound to the size of its variable; the
+variables that a row holds at a bound are set to it; a failed CLARABEL solve
+is retried with a smaller regularization, and a failed solve of a named SCS
+with scaled bounds;{p_end}
+{p 8 10 2}
+- with a diagonal {bf:Z}, the Step 2 solution is polished to the exact
+minimizer for every {it:α} ({cmd:e(polish)} is now also {bf:True} for
+{it:α} < 1), and the polish of {it:α} = 1 releases the variables that an
+unmet row needs;{p_end}
+{p 8 10 2}
+- exact zero rows are left out of {bf:A}ₖ, the least-squares solves of Step 1
+are refined once in the rows, and blocks of {bf:A} with no unknown in common
+are solved apart when their scales differ by more than 10⁶ (with {bf:C} =
+{bf:I}₂, {bf:b} = (1, 10¹⁵)ᵀ and 0 ≤ {it:x}₁ ≤ 2, Step 1 returned
+{bf:ẑ} = (0, 10¹⁵)ᵀ with {it:ρ} = 1 instead of 0);{p_end}
+{p 8 10 2}
+- a new note reports a connected block whose rows differ in scale by more than
+10¹², the supported range;{p_end}
+{p 8 10 2}
+- the refits of {cmd:estat corr}, {cmd:estat ttest, simulate} and
+{cmd:estat cvalpha} reuse {bf:condtolerance()}, {bf:solver()} and
+{bf:cvxopt()} of the fit ({cmd:estat cvalpha, refit} reset
+{bf:condtolerance()} to its default, and the refits used the default
+solver);{p_end}
+{p 8 10 2}
+- {it:ρ}, {cmd:e(residual)}, {cmd:e(eq_error)}, the NRMSE, the partial R² and
+the sensitivity bands are computed without overflow or underflow;{p_end}
+{p 8 10 2}
+- new stored result {cmd:e(cond_tolerance)}; {cmd:e(retry)} lists the reasons
+of all retries, separated by "; ";{p_end}
+{p 8 10 2}
+- {cmd:lowerbound()} and {cmd:upperbound()} keep the numbers as typed, at full
+double precision; read as a {it:numlist}, they were rounded to 13
+significant digits (a fixed bound of 1866501084.0716588 became
+1866501084.072, and another unknown of the same fit moved by 10⁻³);
+ranges such as {bf:0/5} are expanded as before;{p_end}
+{p 8 10 2}
+- the tie rule of {cmd:estat cvalpha} is described as implemented: the largest
+valid {it:α} is selected if its mean RMSE lies within the tie tolerance of the
+smallest one, otherwise the {it:α} with the smallest mean RMSE.{p_end}
+
 {title:What's new in version 2.0.0}
 
 {pstd}
@@ -1271,7 +1568,7 @@ default ({bf:rcond(0)}); Step 2 is centered at {bf:ẑ}₀ and constrained to
 cross-validation with the new {cmd:estat cvalpha};{p_end}
 {p 8 10 2}
 - new stored results: {cmd:e(rank)}, {cmd:e(rho)}, {cmd:e(residual)},
-{cmd:e(zhat0)}, {cmd:e(x_lb)}, {cmd:e(x_ub)}, the statuses of both steps, and
+{cmd:e(zhat0)}, {cmd:e(x_lb)}, {cmd:e(x_ub)}, the statuses of both steps and
 the achieved errors;{p_end}
 {p 8 10 2}
 - the fitted model is stored in {cmd:e()}, so that {cmd:estat} reproduces it
@@ -1281,7 +1578,7 @@ exactly, also after the results are restored;{p_end}
 regardless of {bf:partial}; it now uses {cmd:e(nrmse)} unless {bf:partial} is
 specified;{p_end}
 {p 8 10 2}
-- {bf:if}, {bf:in}, and {cmd:by} were not applied to the data passed to
+- {bf:if}, {bf:in} and {cmd:by} were not applied to the data passed to
 {bf:pyclsp} (the whole dataset was used), and a fit with {bf:model()} only (no
 rows of {bf:C}) failed while labeling the results; both are fixed;{p_end}
 {p 8 10 2}
@@ -1311,4 +1608,5 @@ Bolotov, I. (2026). CLSP: Stata module providing Convex Least Squares
 {p 8 8 2}
     Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular Two-Step
     Convex Optimization-Based Estimator for Ill-Posed Problems. Mathematics,
-    13, 3476. Available from {browse "https://doi.org/10.3390/math13213476"}.
+    13(21), 3476. Available from
+    {browse "https://doi.org/10.3390/math13213476"}.
