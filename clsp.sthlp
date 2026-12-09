@@ -808,7 +808,7 @@ condition numbers from the singular values above the relative cutoff
 The same estimator is available in Python
 ({browse "https://pypi.org/project/pyclsp/":pyclsp}), R
 ({browse "https://cran.r-project.org/package=rclsp":rclsp}), Julia
-({browse "https://github.com/econcz/CLSP.jl":CLSP.jl}, a port of rclsp) and
+({browse "https://github.com/econcz/CLSPModels.jl":CLSPModels.jl}, a port of rclsp) and
 MATLAB ({browse "https://github.com/econcz/mclsp":mclsp}, which needs the
 Optimization Toolbox only for {it:α} < 1). The MATLAB package is also on
 {browse "https://www.mathworks.com/matlabcentral/fileexchange/185403-mclsp":MATLAB Central File Exchange}
